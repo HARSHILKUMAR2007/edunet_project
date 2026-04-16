@@ -236,7 +236,7 @@ html, body, [class*="css"] {
 # ─────────────────────────────────────────────────────────────
 # CONSTANTS & ECO TIPS
 # ─────────────────────────────────────────────────────────────
-MODEL_PATH         = os.path.join("model", "model_savedmodel")   # ← SavedModel folder
+MODEL_PATH         = os.path.join("model", "model.h5")
 CLASS_INDICES_PATH = os.path.join("model", "class_indices.json")
 IMG_SIZE           = 224
 
@@ -303,15 +303,14 @@ DEFAULT_CLASSES = [
 # ─────────────────────────────────────────────────────────────
 @st.cache_resource(show_spinner=False)
 def load_model_and_classes():
-    """Load the SavedModel and class index mapping."""
+    """Load the Keras model and class index mapping."""
     import tensorflow as tf
 
     if not os.path.exists(MODEL_PATH):
-        return None, None, "Model folder not found. Please export the model first."
+        return None, None, "Model file not found. Please train the model first (run train.py)."
 
     try:
-        model     = tf.saved_model.load(MODEL_PATH)          # ← SavedModel load
-        infer     = model.signatures["serving_default"]      # ← get inference signature
+        model = tf.keras.models.load_model(MODEL_PATH)
     except Exception as e:
         return None, None, f"Failed to load model: {e}"
 
@@ -324,7 +323,7 @@ def load_model_and_classes():
     else:
         idx_to_class = {i: name for i, name in enumerate(DEFAULT_CLASSES)}
 
-    return infer, idx_to_class, None   # ← returning infer (signature), not raw model
+    return model, idx_to_class, None
 
 
 # ─────────────────────────────────────────────────────────────
@@ -338,15 +337,12 @@ def preprocess_image(img: Image.Image) -> np.ndarray:
     return np.expand_dims(arr, axis=0)          # (1, 224, 224, 3)
 
 
-def predict(infer, img_array: np.ndarray, idx_to_class: dict):
-    """Run inference using SavedModel signature and return sorted (class, confidence) list."""
-    import tensorflow as tf
-    input_tensor = tf.constant(img_array, dtype=tf.float32)
-    output       = infer(input_tensor)                   # ← call the signature
-    preds        = list(output.values())[0].numpy()[0]   # ← extract first output tensor
-    results      = [(idx_to_class[i], float(preds[i])) for i in range(len(preds))]
+def predict(model, img_array: np.ndarray, idx_to_class: dict):
+    """Run inference and return sorted (class, confidence) list."""
+    preds = model.predict(img_array, verbose=0)[0]          # (num_classes,)
+    results = [(idx_to_class[i], float(preds[i])) for i in range(len(preds))]
     results.sort(key=lambda x: x[1], reverse=True)
-    return results                                       # [(label, conf), ...]
+    return results                                           # [(label, conf), ...]
 
 
 # ─────────────────────────────────────────────────────────────
@@ -404,7 +400,7 @@ def main():
 
     # ── Load Model ─────────────────────────────
     with st.spinner("Loading model..."):
-        infer, idx_to_class, error = load_model_and_classes()
+        model, idx_to_class, error = load_model_and_classes()
 
     if error:
         st.markdown(f'<div class="warn-box">⚠️ {error}</div>', unsafe_allow_html=True)
@@ -456,7 +452,7 @@ def main():
             with st.spinner("Analysing image..."):
                 try:
                     img_array = preprocess_image(img)
-                    results   = predict(infer, img_array, idx_to_class)  # ← pass infer
+                    results   = predict(model, img_array, idx_to_class)
                 except Exception as e:
                     st.markdown(f'<div class="warn-box">⚠️ Prediction error: {e}</div>',
                                 unsafe_allow_html=True)
